@@ -895,6 +895,32 @@
       color: var(--accent-bright);
       background: none;
     }
+    .coffee-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      min-height: 40px;
+      padding: 8px 14px;
+      border-radius: var(--radius-sm);
+      border: 1px solid rgba(255, 221, 0, 0.55);
+      background: #ffdd00;
+      color: #181410;
+      font-weight: 700;
+      font-size: 13px;
+      text-decoration: none;
+      letter-spacing: 0.01em;
+      transition: transform 0.14s ease, filter 0.14s ease;
+    }
+    .coffee-btn:hover {
+      filter: brightness(1.05);
+      transform: translateY(-1px);
+    }
+    .coffee-btn svg {
+      width: 16px;
+      height: 16px;
+      flex-shrink: 0;
+    }
 
     /* Legal Tabs */
     .seg-tabs {
@@ -1237,6 +1263,16 @@
         <button id="btn-menu-upgrades">Upgrades</button>
         <button id="btn-menu-settings">Settings</button>
         <button id="btn-menu-tutorial">How to Play</button>
+        <a class="coffee-btn" id="link-menu-coffee" href="https://buymeacoffee.com/sancodev" target="_blank" rel="noopener noreferrer" aria-label="Buy me a coffee on buymeacoffee.com/sancodev">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M17 8h1a4 4 0 0 1 0 8h-1"/>
+            <path d="M3 8h14v9a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V8z"/>
+            <line x1="6" y1="2" x2="6" y2="4"/>
+            <line x1="10" y1="2" x2="10" y2="4"/>
+            <line x1="14" y1="2" x2="14" y2="4"/>
+          </svg>
+          <span>Buy me a coffee</span>
+        </a>
       </div>
       <div class="menu-footer-links">
         <button class="text-link" id="link-menu-privacy">Privacy Policy</button>
@@ -1453,7 +1489,7 @@
       <div class="controls-grid">
         <strong>Smelting</strong><span>Tap 3D metal bowls or open the left <em>Metals</em> drawer. Press <em>Space</em> or tap <em>Ignite Burner</em> to heat.</span>
         <strong>Sand Mold</strong><span>Drag directly on the blank 3D sandboard to carve or erase. Open the right <em>Tools</em> drawer for Gem Slots, Symmetry, Brush, Depth, Presets, and Clear. Scroll wheel zooms.</span>
-        <strong>Pour &amp; Finish</strong><span>Hold <em>Pour</em> or drag the crucible gently. Cool, break open the mold, clip the sprue, and rub the wheel strip to file, sand, and polish.</span>
+        <strong>Pour &amp; Finish</strong><span>Hold <em>Pour</em> or drag the crucible gently. Cool, break open the mold, clip the sprue, and rub directly on your 3D piece (or the bottom bar) to file, sand, and polish.</span>
         <strong>Gem Setting</strong><span>Tap any 3D gemstone on the side trays or open the left <em>Gems</em> drawer, then tap anywhere on your jewelry to place it.</span>
         <strong>Camera</strong><span>Drag outside the piece to orbit in Gem Setting &amp; Appraisal. Scroll or pinch to zoom.</span>
       </div>
@@ -1462,6 +1498,7 @@
           <button class="text-link" id="link-settings-privacy">Privacy Policy</button>
           <button class="text-link" id="link-settings-terms">Terms &amp; Conditions</button>
           <button class="text-link" id="link-settings-tutorial">Replay Tutorial</button>
+          <a class="text-link" id="link-settings-coffee" href="https://buymeacoffee.com/sancodev" target="_blank" rel="noopener noreferrer" style="color:#ffdd00;">Buy me a coffee</a>
         </div>
         <button class="btn-danger" id="btn-reset-progress">Reset Progress</button>
       </div>
@@ -3052,7 +3089,7 @@
        ===================================================================== */
     let pourCrucible, pourStream, pourStreamMat, pourSparks, pourSparkVel;
     let pourFlaskBottom, pourFlaskTop, pourGlowFunnel, castPreviewGroup, castPreviewMesh, castPreviewMat;
-    let sprueStemMesh, polishWheelGroup, defectBubblesGroup;
+    let sprueStemMesh, polishWheelGroup, defectBubblesGroup, finishSparkPoints, finishSparkVel;
 
     if (webglOk) {
       const fMat = new THREE.MeshStandardMaterial({ color: 0x5c4028, roughness: 0.74, metalness: 0.06 });
@@ -3165,6 +3202,22 @@
 
       defectBubblesGroup = new THREE.Group();
       castPreviewGroup.add(defectBubblesGroup);
+
+      // Metallic dust & polish sparks emitted directly where the player rubs the 3D jewelry
+      const fsCount = 42;
+      const fsPos = new Float32Array(fsCount * 3);
+      finishSparkVel = [];
+      for (let i = 0; i < fsCount; i++) {
+        fsPos[i * 3 + 1] = -99;
+        finishSparkVel.push({ x: 0, y: 0, z: 0, life: 0 });
+      }
+      const fsGeo = new THREE.BufferGeometry();
+      fsGeo.setAttribute('position', new THREE.BufferAttribute(fsPos, 3));
+      finishSparkPoints = new THREE.Points(fsGeo, new THREE.PointsMaterial({
+        color: 0xffdf9a, size: 0.065, transparent: true, opacity: 0.9, depthWrite: false,
+      }));
+      finishSparkPoints.frustumCulled = false;
+      pourGroup.add(finishSparkPoints);
     }
 
     /* =====================================================================
@@ -3602,6 +3655,7 @@
         items: [],      // { id, grams }
         temp: 25,       // Celsius
         heating: false,
+        hasHeated: false,
         fluxAdded: false,
         wastedGrams: 0,
         overheatTicks: 0,
@@ -3639,6 +3693,7 @@
         sandProg: 0,    // 0..100
         polishProg: 0,  // 0..100
         finishTool: 'file', // file | sand | polish
+        rubbing: false,
       },
       gems: {
         selectedGemId: 'diamond',
@@ -4143,6 +4198,7 @@
         const ang = idx * 2.1;
         nug.position.set(Math.cos(ang) * 0.16, 0.34 + idx * 0.08, Math.sin(ang) * 0.16);
         nug.rotation.set(idx * 0.7, idx * 1.1, 0);
+        nug.userData = { crucibleMetalId: it.id };
         crucibleNuggetsGroup.add(nug);
       });
     }
@@ -4226,7 +4282,74 @@
       if (lossEl) {
         lossEl.textContent = state.smelt.wastedGrams > 0 ? `· -${state.smelt.wastedGrams.toFixed(1)}g loss` : '';
       }
+      const takeBtn = document.getElementById('btn-smelt-takeout');
+      if (takeBtn) {
+        const canOut = state.smelt.items.length > 0 && canRemoveCrucibleMetal();
+        takeBtn.disabled = !canOut;
+        takeBtn.style.display = state.smelt.items.length > 0 ? '' : 'none';
+      }
+      renderCrucibleContentsList();
       updateSmeltTempUI(alloy, margin);
+    }
+
+    function canRemoveCrucibleMetal() {
+      return !state.smelt.heating && !state.smelt.hasHeated && state.smelt.temp <= 45;
+    }
+
+    function removeMetalFromCrucible(id = null, grams = null) {
+      if (!state.smelt.items.length) return;
+      if (!canRemoveCrucibleMetal()) {
+        toast('Cannot remove metal after heating has started.');
+        return;
+      }
+      const idx = id === null
+        ? state.smelt.items.length - 1
+        : state.smelt.items.findIndex((x) => x.id === id);
+      if (idx < 0) return;
+      const item = state.smelt.items[idx];
+      const mDef = getMetalById(item.id);
+      const takeG = grams === null ? item.grams : Math.min(item.grams, Number(grams) || state.smelt.addGrams || 10);
+      item.grams = Number((item.grams - takeG).toFixed(2));
+      if (item.grams <= 0.05) state.smelt.items.splice(idx, 1);
+      AudioEngine.clink();
+      rebuildCrucibleNuggets();
+      updateSmeltSummary();
+      toast(`Took out ${takeG.toFixed(1)}g ${mDef ? mDef.short : 'metal'}`);
+    }
+
+    function renderCrucibleContentsList() {
+      const box = document.getElementById('smelt-crucible-list');
+      if (!box) return;
+      if (!state.smelt.items.length) {
+        box.innerHTML = `<span style="font-size:11px; color:var(--ink-muted);">Crucible is empty</span>`;
+        return;
+      }
+      const removable = canRemoveCrucibleMetal();
+      const rows = state.smelt.items.map((it) => {
+        const mDef = getMetalById(it.id);
+        return `
+          <div class="dock-row between" style="gap:4px; flex-wrap:nowrap; background:rgba(14,12,10,0.55); border:1px solid var(--border-hairline); border-radius:6px; padding:4px 6px;">
+            <span style="display:flex; align-items:center; gap:5px; font-size:11px; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
+              <span class="swatch-dot" style="background:${mDef ? mDef.color : '#888'}; width:10px; height:10px;"></span>
+              <span>${mDef ? mDef.short : it.id}</span>
+              <span class="num" style="color:var(--accent-bright);">${it.grams.toFixed(1)}g</span>
+            </span>
+            ${removable ? `
+              <span style="display:flex; gap:3px; flex-shrink:0;">
+                <button class="btn-ghost" data-rm-metal="${it.id}" data-rm-g="${state.smelt.addGrams || 10}" style="min-height:24px; padding:2px 7px; font-size:11px;" title="Take out ${state.smelt.addGrams || 10}g">−</button>
+                <button class="btn-ghost" data-rm-metal="${it.id}" data-rm-g="all" style="min-height:24px; padding:2px 6px; font-size:11px;" title="Remove all">×</button>
+              </span>
+            ` : `<span style="font-size:10px; color:var(--ink-muted);">Locked</span>`}
+          </div>
+        `;
+      }).join('');
+      box.innerHTML = rows;
+      box.querySelectorAll('[data-rm-metal]').forEach((b) => {
+        b.onclick = () => {
+          const rmG = b.dataset.rmG === 'all' ? null : Number(b.dataset.rmG);
+          removeMetalFromCrucible(b.dataset.rmMetal, rmG);
+        };
+      });
     }
 
     function addMetalToCrucible(id, grams, originVec3 = null) {
@@ -4310,11 +4433,15 @@
           ${cat !== 'recipes' ? `<div class="dock-row" style="gap:4px;"><span style="font-size:11px; color:var(--ink-muted);">Amount:</span>${gramChips}</div>` : '<span style="font-size:11px; color:var(--ink-muted);">Tap to load 20g bench blend</span>'}
           <div class="drawer-grid">${shelfHtml}</div>
           <div class="divider" style="margin:6px 0;"></div>
+          <div class="drawer-section-label">In Crucible</div>
+          <div id="smelt-crucible-list" style="display:flex; flex-direction:column; gap:4px;"></div>
+          <div class="divider" style="margin:6px 0;"></div>
           <div class="dock-row between" style="gap:6px;">
             <button id="btn-smelt-flux" class="${state.smelt.fluxAdded ? 'btn-active' : ''}" style="flex:1; min-height:36px; font-size:12px;">${state.smelt.fluxAdded ? 'Flux Added' : 'Borax Flux'}</button>
             <button id="btn-smelt-clear" class="btn-ghost" style="min-height:36px; font-size:12px;">Empty</button>
           </div>
         `;
+        renderCrucibleContentsList();
         drawerPanel.querySelectorAll('[data-scat]').forEach((btn) => {
           btn.onclick = () => { state.smelt.cat = btn.dataset.scat; renderSmeltDock(); };
         });
@@ -4349,6 +4476,7 @@
           state.smelt.items = [];
           state.smelt.temp = 25;
           state.smelt.heating = false;
+          state.smelt.hasHeated = false;
           state.smelt.wastedGrams = 0;
           state.smelt.fluxAdded = false;
           try { AudioEngine.setFurnace(0); } catch {}
@@ -4378,6 +4506,7 @@
             <div class="gauge-fill" id="smelt-temp-bar"></div>
             <div class="gauge-mark" id="smelt-melt-mark" title="Melting Point: ${alloy.melt}°C"></div>
           </div>
+          <button id="btn-smelt-takeout" class="btn-ghost" style="min-height:38px; ${state.smelt.items.length > 0 ? '' : 'display:none;'}" ${state.smelt.items.length > 0 && canRemoveCrucibleMetal() ? '' : 'disabled'} title="Remove last metal before heating">Take Out</button>
           <button id="btn-smelt-heat" class="${state.smelt.heating ? 'btn-active' : ''}" style="min-width:112px; min-height:38px;">${state.smelt.heating ? 'Burner ON' : 'Ignite Burner'}</button>
           <button id="btn-smelt-next" class="btn-primary" style="min-height:38px;" ${canPour ? '' : 'disabled'}>Next: Mold →</button>
         </div>
@@ -4385,9 +4514,19 @@
 
       updateSmeltTempUI(alloy, margin);
 
+      const takeOutBtn = document.getElementById('btn-smelt-takeout');
+      if (takeOutBtn) {
+        takeOutBtn.onclick = () => removeMetalFromCrucible(null, state.smelt.addGrams);
+      }
+
       const heatBtn = document.getElementById('btn-smelt-heat');
       heatBtn.onclick = () => {
         state.smelt.heating = !state.smelt.heating;
+        if (state.smelt.heating) {
+          state.smelt.hasHeated = true;
+          renderCrucibleContentsList();
+          if (takeOutBtn) takeOutBtn.disabled = true;
+        }
         heatBtn.classList.toggle('btn-active', state.smelt.heating);
         heatBtn.textContent = state.smelt.heating ? 'Burner ON' : 'Ignite Burner';
         if (state.smelt.heating && !state.smelt.items.length) {
@@ -4820,11 +4959,11 @@
               <button data-ftool="sand" class="${p.finishTool === 'sand' ? 'btn-active' : ''}">Sand (${Math.round(p.sandProg)}%)</button>
               <button data-ftool="polish" class="${p.finishTool === 'polish' ? 'btn-active' : ''}">Polish (${Math.round(p.polishProg)}%)</button>
             </div>
-            <span class="num">${weightG.toFixed(1)}g · Finish ${avg}%</span>
+            <span class="num" id="pour-finish-avg">${weightG.toFixed(1)}g · Finish ${avg}%</span>
           </div>
           <div id="polish-pad">
             <canvas id="polish-canvas" width="280" height="52"></canvas>
-            ${state.tutorialActive ? `<span style="font-size:12px; color:var(--ink-secondary); flex:1;">Rub back &amp; forth across the wheel strip to buff your piece.</span>` : '<span style="flex:1;"></span>'}
+            ${state.tutorialActive ? `<span style="font-size:12px; color:var(--ink-secondary); flex:1;">Rub directly on your 3D piece (or this bar) to file, sand, and polish.</span>` : '<span style="flex:1;"></span>'}
             <button id="btn-pour-next" class="btn-primary">Next: Set Gems →</button>
           </div>
         `;
@@ -4843,9 +4982,37 @@
       }
     }
 
+    function applyFinishProgress(deltaDist, worldPt = null) {
+      if (deltaDist < 0.8) return;
+      const p = state.pour;
+      const mult = saveData.upgrades.includes('tool_wheel') ? 1.6 : 1.0;
+      const inc = Math.min(8, deltaDist * 0.45 * mult);
+      if (p.finishTool === 'file') p.fileProg = Math.min(100, p.fileProg + inc);
+      else if (p.finishTool === 'sand') p.sandProg = Math.min(100, p.sandProg + inc);
+      else p.polishProg = Math.min(100, p.polishProg + inc);
+      if (castPreviewMat) castPreviewMat.roughness = getFinishRoughness();
+      try { AudioEngine.polish(); } catch {}
+      if (worldPt && webglOk && finishSparkPoints) {
+        const sparkColor = p.finishTool === 'file' ? 0xd2cbc2 : p.finishTool === 'sand' ? 0xf2c27a : 0xfff0c2;
+        finishSparkPoints.material.color.setHex(sparkColor);
+        spawnSpark(finishSparkPoints, finishSparkVel, worldPt.x, worldPt.y, worldPt.z, 0.32, 0.9);
+      }
+      if (window._drawPolishPad) window._drawPolishPad();
+      const fBtn = dockBody.querySelector(`[data-ftool="${p.finishTool}"]`);
+      if (fBtn) {
+        const val = p.finishTool === 'file' ? p.fileProg : p.finishTool === 'sand' ? p.sandProg : p.polishProg;
+        fBtn.textContent = `${p.finishTool[0].toUpperCase() + p.finishTool.slice(1)} (${Math.round(val)}%)`;
+      }
+      const avgEl = document.getElementById('pour-finish-avg');
+      if (avgEl) {
+        const avg = Math.round(p.fileProg * 0.25 + p.sandProg * 0.3 + p.polishProg * 0.45);
+        avgEl.textContent = `${getCastWeightGrams().toFixed(1)}g · Finish ${avg}%`;
+      }
+    }
+
     function bindPolishWheel() {
       const cv = document.getElementById('polish-canvas');
-      if (!cv) return;
+      if (!cv) { window._drawPolishPad = null; return; }
       const ctx = cv.getContext('2d');
       const drawPad = () => {
         const p = state.pour;
@@ -4858,30 +5025,17 @@
         ctx.font = '600 13px sans-serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText(`SCRUB TO ${p.finishTool.toUpperCase()} (${Math.round(pct)}%)`, cv.width / 2, cv.height / 2);
+        ctx.fillText(`RUB PIECE OR BAR · ${p.finishTool.toUpperCase()} (${Math.round(pct)}%)`, cv.width / 2, cv.height / 2);
       };
+      window._drawPolishPad = drawPad;
       drawPad();
       let scrubbing = false, lx = 0;
-      const mult = saveData.upgrades.includes('tool_wheel') ? 1.6 : 1.0;
       cv.addEventListener('pointerdown', (e) => { scrubbing = true; lx = e.clientX; cv.setPointerCapture(e.pointerId); });
       cv.addEventListener('pointermove', (e) => {
         if (!scrubbing) return;
         const d = Math.abs(e.clientX - lx);
         lx = e.clientX;
-        if (d < 1) return;
-        const p = state.pour;
-        const inc = Math.min(8, d * 0.42 * mult);
-        if (p.finishTool === 'file') p.fileProg = Math.min(100, p.fileProg + inc);
-        else if (p.finishTool === 'sand') p.sandProg = Math.min(100, p.sandProg + inc);
-        else p.polishProg = Math.min(100, p.polishProg + inc);
-        if (castPreviewMat) castPreviewMat.roughness = getFinishRoughness();
-        AudioEngine.polish();
-        drawPad();
-        const fBtn = dockBody.querySelector(`[data-ftool="${p.finishTool}"]`);
-        if (fBtn) {
-          const val = p.finishTool === 'file' ? p.fileProg : p.finishTool === 'sand' ? p.sandProg : p.polishProg;
-          fBtn.textContent = `${p.finishTool[0].toUpperCase() + p.finishTool.slice(1)} (${Math.round(val)}%)`;
-        }
+        applyFinishProgress(d, null);
       });
       const stop = () => { scrubbing = false; };
       cv.addEventListener('pointerup', stop);
@@ -5000,11 +5154,35 @@
     function bindGemRaycasting() {
       if (!webglOk) return;
       let downX = 0, downY = 0, pourDrag = false, pourStartY = 0;
+      let finishRubbing = false, finishLX = 0, finishLY = 0, lastFinishPt = null;
+      const hitFinishObject = (clientX, clientY) => {
+        const rect = renderer.domElement.getBoundingClientRect();
+        ptrVec.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+        ptrVec.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+        raycaster.setFromCamera(ptrVec, camera);
+        const targets = [];
+        if (castPreviewGroup) targets.push(...castPreviewGroup.children);
+        if (polishWheelGroup && polishWheelGroup.visible) targets.push(...polishWheelGroup.children);
+        if (!targets.length) return null;
+        const hits = raycaster.intersectObjects(targets, true);
+        return hits.length ? hits[0] : null;
+      };
       renderer.domElement.addEventListener('pointerdown', (e) => {
         downX = e.clientX; downY = e.clientY;
         if (state.screen === 'play' && state.step === 2 && state.pour.phase === 'ready') {
           pourDrag = true;
           pourStartY = e.clientY;
+        } else if (state.screen === 'play' && state.step === 2 && state.pour.phase === 'finish') {
+          const hit = hitFinishObject(e.clientX, e.clientY);
+          if (hit) {
+            finishRubbing = true;
+            state.pour.rubbing = true;
+            finishLX = e.clientX;
+            finishLY = e.clientY;
+            lastFinishPt = hit.point.clone();
+            renderer.domElement.style.cursor = 'grabbing';
+            applyFinishProgress(2.5, lastFinishPt);
+          }
         }
       });
       renderer.domElement.addEventListener('pointermove', (e) => {
@@ -5017,19 +5195,37 @@
           if (sl) sl.value = String(Math.round(t * 100));
           return;
         }
+        if (state.screen === 'play' && state.step === 2 && state.pour.phase === 'finish') {
+          const hit = hitFinishObject(e.clientX, e.clientY);
+          if (finishRubbing) {
+            const d = Math.hypot(e.clientX - finishLX, e.clientY - finishLY);
+            finishLX = e.clientX;
+            finishLY = e.clientY;
+            if (hit) lastFinishPt = hit.point.clone();
+            applyFinishProgress(d, lastFinishPt);
+            return;
+          }
+          renderer.domElement.style.cursor = hit ? 'grab' : '';
+          return;
+        }
         const rect = renderer.domElement.getBoundingClientRect();
         ptrVec.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
         ptrVec.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
         raycaster.setFromCamera(ptrVec, camera);
 
-        if (state.screen === 'play' && state.step === 0 && window._smeltPickables) {
-          const hits = raycaster.intersectObjects(window._smeltPickables, false);
-          if (hits.length) {
+        if (state.screen === 'play' && state.step === 0) {
+          const bowlHits = window._smeltPickables ? raycaster.intersectObjects(window._smeltPickables, false) : [];
+          if (bowlHits.length) {
             renderer.domElement.style.cursor = 'pointer';
-            const ud = hits[0].object.userData;
-            statusDesc.textContent = ud.isFluxJar
-              ? 'Click Borax Flux jar to purify your melt.'
-              : `Click to add +${state.smelt.addGrams}g ${ud.smeltLabel} to the crucible.`;
+            if (state.tutorialActive) {
+              const ud = bowlHits[0].object.userData;
+              statusDesc.textContent = ud.isFluxJar
+                ? 'Click Borax Flux jar to purify your melt.'
+                : `Click to add +${state.smelt.addGrams}g ${ud.smeltLabel} to the crucible.`;
+            }
+          } else if (crucibleNuggetsGroup && crucibleNuggetsGroup.children.length && canRemoveCrucibleMetal() && raycaster.intersectObjects(crucibleNuggetsGroup.children, false).length) {
+            renderer.domElement.style.cursor = 'pointer';
+            if (state.tutorialActive) statusDesc.textContent = 'Click to take out metal before heating.';
           } else {
             renderer.domElement.style.cursor = '';
           }
@@ -5037,11 +5233,13 @@
           const trayHits = window._gemTrayPickables ? raycaster.intersectObjects(window._gemTrayPickables, false) : [];
           if (trayHits.length) {
             renderer.domElement.style.cursor = 'pointer';
-            statusDesc.textContent = `Tap to select ${trayHits[0].object.userData.trayGemName}.`;
+            if (state.tutorialActive) statusDesc.textContent = `Tap to select ${trayHits[0].object.userData.trayGemName}.`;
           } else if (heroMetalMesh && raycaster.intersectObject(heroMetalMesh, false).length) {
             renderer.domElement.style.cursor = 'crosshair';
-            const gDef = CONFIG.gems.find((x) => x.id === state.gems.selectedGemId);
-            statusDesc.textContent = `Tap here to set ${gDef ? gDef.name : 'gemstone'}.`;
+            if (state.tutorialActive) {
+              const gDef = CONFIG.gems.find((x) => x.id === state.gems.selectedGemId);
+              statusDesc.textContent = `Tap here to set ${gDef ? gDef.name : 'gemstone'}.`;
+            }
           } else {
             renderer.domElement.style.cursor = '';
           }
@@ -5050,6 +5248,11 @@
         }
       });
       window.addEventListener('pointerup', (e) => {
+        if (finishRubbing) {
+          finishRubbing = false;
+          state.pour.rubbing = false;
+          renderer.domElement.style.cursor = '';
+        }
         if (pourDrag) {
           pourDrag = false;
           state.pour.pouring = false;
@@ -5079,21 +5282,32 @@
         ptrVec.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
         raycaster.setFromCamera(ptrVec, camera);
 
-        // Step 1: Click 3D casting grain bowls or Borax flux jar directly
-        if (state.step === 0 && window._smeltPickables) {
-          const hits = raycaster.intersectObjects(window._smeltPickables, false);
-          if (!hits.length) return;
-          const ud = hits[0].object.userData;
-          if (ud.isFluxJar) {
-            if (!state.smelt.fluxAdded) {
-              state.smelt.fluxAdded = true;
-              AudioEngine.clink();
-              toast('Borax flux added — cleaner casting!', 'success');
-              const fb = document.getElementById('btn-smelt-flux');
-              if (fb) { fb.classList.add('btn-active'); fb.textContent = 'Flux Added'; }
+        // Step 1: Click 3D casting grain bowls, Borax flux jar, OR tap nuggets in the crucible to take them out before heating
+        if (state.step === 0) {
+          if (window._smeltPickables) {
+            const hits = raycaster.intersectObjects(window._smeltPickables, false);
+            if (hits.length) {
+              const ud = hits[0].object.userData;
+              if (ud.isFluxJar) {
+                if (!state.smelt.fluxAdded) {
+                  state.smelt.fluxAdded = true;
+                  AudioEngine.clink();
+                  toast('Borax flux added — cleaner casting!', 'success');
+                  const fb = document.getElementById('btn-smelt-flux');
+                  if (fb) { fb.classList.add('btn-active'); fb.textContent = 'Flux Added'; }
+                }
+              } else if (ud.smeltMetalId) {
+                addMetalToCrucible(ud.smeltMetalId, state.smelt.addGrams, ud.homePos);
+              }
+              return;
             }
-          } else if (ud.smeltMetalId) {
-            addMetalToCrucible(ud.smeltMetalId, state.smelt.addGrams, ud.homePos);
+          }
+          if (crucibleNuggetsGroup && crucibleNuggetsGroup.children.length) {
+            const nugHits = raycaster.intersectObjects(crucibleNuggetsGroup.children, false);
+            if (nugHits.length) {
+              removeMetalFromCrucible(nugHits[0].object.userData.crucibleMetalId, state.smelt.addGrams);
+              return;
+            }
           }
           return;
         }
@@ -5482,7 +5696,7 @@
       document.getElementById('btn-order-peek').classList.toggle('hidden', mode !== 'level');
 
       // Reset crafting session state cleanly (always start with a blank sandboard!)
-      state.smelt = { items: [], temp: 25, heating: false, fluxAdded: false, wastedGrams: 0, overheatTicks: 0, cat: 'all', addGrams: 10 };
+      state.smelt = { items: [], temp: 25, heating: false, hasHeated: false, fluxAdded: false, wastedGrams: 0, overheatTicks: 0, cat: 'all', addGrams: 10 };
       state.mold.closed = false;
       state.mold.closeAnim = 0;
       state.mold.slots = [];
@@ -5493,7 +5707,7 @@
       clearMask(moldMask);
       if (level) drawPresetIntoMask(level.preset, targetMask);
       moldHistory = []; moldRedo = [];
-      state.pour = { phase: 'ready', tilt: 0, pouring: false, fill: 0, defects: 0, coolProgress: 0, breakoutAnim: 0, sprueCleaned: false, fileProg: 0, sandProg: 0, polishProg: 0, finishTool: 'file' };
+      state.pour = { phase: 'ready', tilt: 0, pouring: false, fill: 0, defects: 0, coolProgress: 0, breakoutAnim: 0, sprueCleaned: false, fileProg: 0, sandProg: 0, polishProg: 0, finishTool: 'file', rubbing: false };
       state.gems.placed = {};
 
       if (sandCursorMesh) sandCursorMesh.visible = false;
@@ -5899,8 +6113,9 @@
           pourFlaskTop.position.x = THREE.MathUtils.lerp(0, -3.2, p.breakoutAnim);
           pourFlaskTop.position.y = THREE.MathUtils.lerp(0, 0.3, p.breakoutAnim);
           castPreviewGroup.position.y = THREE.MathUtils.lerp(0.72, 1.05, p.breakoutAnim);
-          castPreviewGroup.rotation.y += dt * 0.4;
+          if (!p.rubbing) castPreviewGroup.rotation.y += dt * 0.4;
           polishWheelGroup.rotation.z += dt * 6;
+          if (finishSparkPoints) updateSparks(finishSparkPoints, finishSparkVel, dt);
         }
       } else {
         if (pourLight) pourLight.intensity = 0;
