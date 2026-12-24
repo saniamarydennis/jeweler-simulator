@@ -360,7 +360,7 @@
     }
     #dock-body {
       width: auto;
-      max-width: min(940px, calc(100vw - 24px));
+      max-width: min(1080px, calc(100vw - 24px));
       background: var(--bg-panel);
       border: 1px solid var(--border-hairline);
       border-radius: var(--radius-md);
@@ -380,7 +380,7 @@
       position: fixed;
       left: 0;
       top: 66px;
-      bottom: 84px;
+      bottom: 92px;
       z-index: 28;
       display: flex;
       align-items: flex-start;
@@ -1141,6 +1141,7 @@
     <div class="top-actions">
       <button class="btn-ghost" id="btn-order-peek" title="View Customer Order">Order</button>
       <button class="btn-ghost" id="btn-settings" title="Settings">Settings</button>
+      <button class="btn-ghost" id="btn-quit" title="Quit to Main Menu" style="color:var(--danger);">Quit</button>
     </div>
   </header>
 
@@ -1462,6 +1463,13 @@
       </div>
       <div class="dock-row between" style="margin-bottom:14px;">
         <div>
+          <strong style="display:block;">Background Music</strong>
+          <span style="font-size:12px; color:var(--ink-muted);">Soft ambient atelier chords synthesized in-browser</span>
+        </div>
+        <button id="btn-toggle-music">Music: On</button>
+      </div>
+      <div class="dock-row between" style="margin-bottom:14px;">
+        <div>
           <strong style="display:block;">Graphics Quality</strong>
           <span style="font-size:12px; color:var(--ink-muted);">Lower quality improves frame rate on older phones</span>
         </div>
@@ -1580,8 +1588,8 @@
         { id: 'whiteGold', name: '18K White Gold', short: '18K Wht', cat: 'gold', color: '#d8dce3', pricePerGram: 68, density: 15.9, melt: 990, purity: 0.75, base: 'white', unlocked: true, roughBase: 0.13, metalness: 0.97 },
         { id: 'greenGold', name: '18K Green Gold', short: '18K Grn', cat: 'gold', color: '#cad484', pricePerGram: 63, density: 15.9, melt: 965, purity: 0.75, base: 'gold', unlocked: true, roughBase: 0.15, metalness: 0.96 },
         // Silver & Platinum Group Metals (PGM)
-        { id: 'fineSilver', name: 'Fine Silver .999', short: '.999 Ag', cat: 'precious', color: '#e6eaee', pricePerGram: 1.38, density: 10.49, melt: 962, purity: 0.999, base: 'silver', unlocked: true, roughBase: 0.12, metalness: 0.98 },
-        { id: 'silver', name: 'Sterling Silver .925', short: '.925 Ag', cat: 'precious', color: '#d5dade', pricePerGram: 1.25, density: 10.36, melt: 893, purity: 0.925, base: 'silver', unlocked: true, roughBase: 0.14, metalness: 0.97 },
+        { id: 'fineSilver', name: 'Fine Silver .999', short: 'Fine Silver', cat: 'silver', color: '#e6eaee', pricePerGram: 1.38, density: 10.49, melt: 962, purity: 0.999, base: 'silver', unlocked: true, roughBase: 0.12, metalness: 0.98 },
+        { id: 'silver', name: 'Sterling Silver .925', short: 'Sterling .925', cat: 'silver', color: '#d5dade', pricePerGram: 1.25, density: 10.36, melt: 893, purity: 0.925, base: 'silver', unlocked: true, roughBase: 0.14, metalness: 0.97 },
         { id: 'platinum', name: 'Platinum 950', short: 'Pt 950', cat: 'precious', color: '#e3e6ec', pricePerGram: 34, density: 21.45, melt: 1768, purity: 0.95, base: 'platinum', unlocked: true, roughBase: 0.12, metalness: 0.98 },
         { id: 'palladium', name: 'Palladium 950', short: 'Pd 950', cat: 'precious', color: '#d1d4db', pricePerGram: 38, density: 12.02, melt: 1555, purity: 0.95, base: 'palladium', unlocked: true, roughBase: 0.14, metalness: 0.97 },
         { id: 'rhodium', name: 'Rhodium', short: 'Rh', cat: 'precious', color: '#eef2f7', pricePerGram: 148, density: 12.41, melt: 1964, purity: 0.999, base: 'rhodium', unlocked: true, roughBase: 0.08, metalness: 0.99 },
@@ -1741,6 +1749,7 @@
       coins: 450,
       currency: 'USD',
       soundOn: true,
+      musicOn: true,
       quality: 'auto',
       upgrades: [],
       levelStars: {}, // { levelId: 1..5 }
@@ -1957,6 +1966,94 @@
           o.start(t);
           o.stop(t + 0.48);
         });
+      },
+      musicTimer: null,
+      musicGain: null,
+      musicStep: 0,
+      ensureAny() {
+        try {
+          if (!this.ctx) {
+            const AC = window.AudioContext || window.webkitAudioContext;
+            if (!AC) return null;
+            this.ctx = new AC();
+          }
+          if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+          return this.ctx;
+        } catch {
+          return null;
+        }
+      },
+      startMusic() {
+        if (!saveData.musicOn || this.musicTimer) return;
+        const ctx = this.ensureAny();
+        if (!ctx) return;
+        if (!this.musicGain) {
+          this.musicGain = ctx.createGain();
+          this.musicGain.gain.value = 0.0001;
+          const lp = ctx.createBiquadFilter();
+          lp.type = 'lowpass';
+          lp.frequency.value = 1150;
+          this.musicGain.connect(lp).connect(ctx.destination);
+        }
+        this.musicGain.gain.setTargetAtTime(0.115, ctx.currentTime, 0.8);
+        // Gentle cozy studio chord progression: Fmaj7 -> Em7 -> Dm7 -> Cmaj7
+        const chords = [
+          [174.61, 220.00, 261.63, 329.63],
+          [164.81, 196.00, 246.94, 293.66],
+          [146.83, 174.61, 220.00, 261.63],
+          [130.81, 164.81, 196.00, 246.94],
+        ];
+        const sparkleNotes = [523.25, 587.33, 659.25, 783.99, 880.00, 1046.5];
+        const playBar = () => {
+          if (!saveData.musicOn || !this.ctx || !this.musicGain) return;
+          const now = this.ctx.currentTime;
+          const chord = chords[this.musicStep % chords.length];
+          this.musicStep++;
+          chord.forEach((freq, i) => {
+            const o = this.ctx.createOscillator();
+            const g = this.ctx.createGain();
+            o.type = i === 0 ? 'sine' : 'triangle';
+            o.frequency.setValueAtTime(freq, now);
+            o.detune.setValueAtTime((i - 1.5) * 3.5, now);
+            g.gain.setValueAtTime(0.0001, now);
+            g.gain.linearRampToValueAtTime(i === 0 ? 0.34 : 0.16, now + 1.4);
+            g.gain.setValueAtTime(i === 0 ? 0.28 : 0.13, now + 4.4);
+            g.gain.exponentialRampToValueAtTime(0.0001, now + 6.9);
+            o.connect(g).connect(this.musicGain);
+            o.start(now);
+            o.stop(now + 7.1);
+          });
+          // Delicate soft harp-like chimes sparsely over the pad
+          [1.6, 3.8, 5.4].forEach((offset, k) => {
+            if (Math.random() < 0.3 && k > 0) return;
+            const n = sparkleNotes[Math.floor(Math.random() * sparkleNotes.length)];
+            const o = this.ctx.createOscillator();
+            const g = this.ctx.createGain();
+            o.type = 'sine';
+            o.frequency.setValueAtTime(n, now + offset);
+            g.gain.setValueAtTime(0.0001, now + offset);
+            g.gain.linearRampToValueAtTime(0.11, now + offset + 0.04);
+            g.gain.exponentialRampToValueAtTime(0.0001, now + offset + 1.8);
+            o.connect(g).connect(this.musicGain);
+            o.start(now + offset);
+            o.stop(now + offset + 1.9);
+          });
+        };
+        playBar();
+        this.musicTimer = window.setInterval(playBar, 6600);
+      },
+      stopMusic() {
+        if (this.musicTimer) {
+          window.clearInterval(this.musicTimer);
+          this.musicTimer = null;
+        }
+        if (this.musicGain && this.ctx) {
+          this.musicGain.gain.setTargetAtTime(0.0001, this.ctx.currentTime, 0.35);
+        }
+      },
+      syncMusic() {
+        if (saveData.musicOn) this.startMusic();
+        else this.stopMusic();
       },
       silenceAll() {
         this.setFurnace(0);
@@ -2295,31 +2392,50 @@
       smeltGroup.add(plinth);
       addContactShadow(smeltGroup, 0, 0.002, 0, 4.2, 3.4, 0.55);
 
-      // Curved firebrick furnace shroud behind crucible
-      const shroudGeo = new THREE.CylinderGeometry(1.45, 1.55, 1.65, 24, 1, true, Math.PI * 0.65, Math.PI * 1.7);
-      furnaceChamberMat = new THREE.MeshStandardMaterial({
-        color: 0x6f5544,
-        roughness: 0.88,
-        metalness: 0.08,
-        side: THREE.DoubleSide,
-        emissive: new THREE.Color(0xff4400),
-        emissiveIntensity: 0.05,
-      });
-      const shroud = new THREE.Mesh(shroudGeo, furnaceChamberMat);
-      shroud.position.set(0, 1.0, -0.15);
-      shroud.castShadow = true;
-      shroud.receiveShadow = true;
-      smeltGroup.add(shroud);
+      // Solid closed 360° tabletop firebrick hearth collar cupping the base of the full crucible
+      const bandMat = new THREE.MeshStandardMaterial({ color: 0x3a3b40, metalness: 0.86, roughness: 0.34 });
+      const hearthMat = new THREE.MeshStandardMaterial({ color: 0x433a33, roughness: 0.88, metalness: 0.1 });
+      const hearthPts = [
+        new THREE.Vector2(0.49, 0.0),
+        new THREE.Vector2(1.02, 0.0),
+        new THREE.Vector2(0.96, 0.16),
+        new THREE.Vector2(0.88, 0.30),
+        new THREE.Vector2(0.60, 0.30),
+        new THREE.Vector2(0.56, 0.16),
+        new THREE.Vector2(0.49, 0.0),
+      ];
+      const hearthCollar = new THREE.Mesh(new THREE.LatheGeometry(hearthPts, 40), hearthMat);
+      hearthCollar.position.set(0, 0.18, 0);
+      hearthCollar.castShadow = true;
+      hearthCollar.receiveShadow = true;
+      smeltGroup.add(hearthCollar);
 
-      // Steel banding rings around furnace
-      const bandMat = new THREE.MeshStandardMaterial({ color: 0x3a3b40, metalness: 0.86, roughness: 0.36 });
-      [0.45, 1.55].forEach((by) => {
-        const ring = new THREE.Mesh(new THREE.TorusGeometry(1.52, 0.045, 10, 32, Math.PI * 1.65), bandMat);
-        ring.rotation.x = Math.PI / 2;
-        ring.rotation.z = Math.PI * 0.68;
-        ring.position.set(0, by, -0.15);
-        smeltGroup.add(ring);
+      // Closed 360° steel retaining bands around the hearth collar
+      const bottomBand = new THREE.Mesh(new THREE.TorusGeometry(1.01, 0.042, 12, 40), bandMat);
+      bottomBand.rotation.x = Math.PI / 2;
+      bottomBand.position.set(0, 0.21, 0);
+      smeltGroup.add(bottomBand);
+      const topBand = new THREE.Mesh(new THREE.TorusGeometry(0.87, 0.038, 12, 40), bandMat);
+      topBand.rotation.x = Math.PI / 2;
+      topBand.position.set(0, 0.47, 0);
+      smeltGroup.add(topBand);
+
+      // Closed 360° glowing heating coil ring nestled around the crucible base
+      furnaceChamberMat = new THREE.MeshStandardMaterial({
+        color: 0x5c3a28,
+        roughness: 0.6,
+        metalness: 0.25,
+        emissive: new THREE.Color(0xff4c00),
+        emissiveIntensity: 0.06,
       });
+      const burnerCoil = new THREE.Mesh(new THREE.TorusGeometry(0.71, 0.038, 14, 40), furnaceChamberMat);
+      burnerCoil.rotation.x = Math.PI / 2;
+      burnerCoil.position.set(0, 0.485, 0);
+      smeltGroup.add(burnerCoil);
+      const baseRing = new THREE.Mesh(new THREE.TorusGeometry(0.59, 0.03, 12, 40), bandMat);
+      baseRing.rotation.x = Math.PI / 2;
+      baseRing.position.set(0, 0.48, 0);
+      smeltGroup.add(baseRing);
 
       // Graphite Crucible (LatheGeometry with lip and hollow cavity)
       crucibleGroup = new THREE.Group();
@@ -2381,17 +2497,36 @@
       });
       smeltGroup.add(tongsGroup);
 
-      // Gas Torch nozzle angled at the crucible
+      // Gas Torch mounted on a grounded cast-iron bench stand seated on the plinth
+      const torchStandX = -1.28, torchStandZ = 0.52, torchMountY = 1.28;
+      const torchStandBase = new THREE.Mesh(new THREE.CylinderGeometry(0.20, 0.24, 0.09, 20), bandMat);
+      torchStandBase.position.set(torchStandX, 0.225, torchStandZ);
+      torchStandBase.castShadow = true;
+      torchStandBase.receiveShadow = true;
+      smeltGroup.add(torchStandBase);
+      const torchStemLen = torchMountY - 0.22;
+      const torchStem = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.044, torchStemLen, 14), bandMat);
+      torchStem.position.set(torchStandX, 0.22 + torchStemLen / 2, torchStandZ);
+      torchStem.castShadow = true;
+      smeltGroup.add(torchStem);
+      const brassMat = new THREE.MeshStandardMaterial({ color: 0xb38a4c, metalness: 0.88, roughness: 0.28 });
+      const torchCollar = new THREE.Mesh(new THREE.CylinderGeometry(0.088, 0.088, 0.14, 16), brassMat);
+      torchCollar.position.set(torchStandX, torchMountY, torchStandZ);
+      torchCollar.castShadow = true;
+      smeltGroup.add(torchCollar);
+
       const torchBody = new THREE.Group();
-      torchBody.position.set(-1.35, 1.35, 0.55);
-      torchBody.lookAt(0, 0.85, 0);
-      const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.085, 0.9, 14), new THREE.MeshStandardMaterial({ color: 0xb38a4c, metalness: 0.88, roughness: 0.28 }));
+      torchBody.position.set(torchStandX, torchMountY, torchStandZ);
+      torchBody.lookAt(0, 0.90, 0);
+      const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.08, 0.88, 14), brassMat);
       barrel.rotation.x = Math.PI / 2;
-      barrel.position.z = -0.35;
+      barrel.position.z = 0.06;
+      barrel.castShadow = true;
       torchBody.add(barrel);
-      const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.55, 14), new THREE.MeshStandardMaterial({ color: 0x22201e, roughness: 0.85, metalness: 0.1 }));
+      const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.095, 0.48, 14), new THREE.MeshStandardMaterial({ color: 0x22201e, roughness: 0.85, metalness: 0.1 }));
       grip.rotation.x = Math.PI / 2;
-      grip.position.z = -0.9;
+      grip.position.z = -0.52;
+      grip.castShadow = true;
       torchBody.add(grip);
 
       // Animated torch flame cone
@@ -2400,7 +2535,7 @@
         new THREE.MeshBasicMaterial({ color: 0xff9b33, transparent: true, opacity: 0.0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide })
       );
       torchFlame.rotation.x = Math.PI / 2;
-      torchFlame.position.z = 0.52;
+      torchFlame.position.z = 0.96;
       torchBody.add(torchFlame);
       smeltGroup.add(torchBody);
 
@@ -2416,14 +2551,15 @@
       ];
       const bowlRimMat = new THREE.MeshStandardMaterial({ color: 0x3b322b, metalness: 0.55, roughness: 0.42 });
       const labelCanvas = (txt, sub, col) => {
-        const c = document.createElement('canvas'); c.width = 128; c.height = 48;
+        const c = document.createElement('canvas'); c.width = 160; c.height = 54;
         const x = c.getContext('2d');
-        x.fillStyle = '#1b1613'; x.fillRect(0, 0, 128, 48);
-        x.strokeStyle = col; x.lineWidth = 3; x.strokeRect(2, 2, 124, 44);
-        x.fillStyle = '#f5efe6'; x.font = 'bold 20px sans-serif'; x.textAlign = 'center';
-        x.fillText(txt, 64, 23);
-        x.fillStyle = '#b9aa95'; x.font = '13px sans-serif';
-        x.fillText(sub, 64, 40);
+        x.fillStyle = '#1b1613'; x.fillRect(0, 0, 160, 54);
+        x.strokeStyle = col; x.lineWidth = 3; x.strokeRect(2, 2, 156, 50);
+        const fSize = txt.length > 10 ? 17 : txt.length > 7 ? 19 : 22;
+        x.fillStyle = '#f5efe6'; x.font = `bold ${fSize}px sans-serif`; x.textAlign = 'center';
+        x.fillText(txt, 80, 25);
+        x.fillStyle = '#b9aa95'; x.font = '14px sans-serif';
+        x.fillText(sub, 80, 44);
         const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
         return t;
       };
@@ -2464,7 +2600,7 @@
 
         // Crisp front name plaque
         const plaque = new THREE.Mesh(
-          new THREE.PlaneGeometry(0.56, 0.21),
+          new THREE.PlaneGeometry(0.66, 0.225),
           new THREE.MeshBasicMaterial({ map: labelCanvas(mDef.short, `$${mDef.pricePerGram}/g`, mDef.color) })
         );
         plaque.position.set(0, 0.14, 0.36);
@@ -4290,8 +4426,36 @@
         takeBtn.disabled = !canOut;
         takeBtn.style.display = state.smelt.items.length > 0 ? '' : 'none';
       }
+      const undoBtn = document.getElementById('btn-smelt-undo');
+      if (undoBtn) {
+        undoBtn.disabled = smeltHistory.length === 0 || !canRemoveCrucibleMetal();
+        undoBtn.style.display = (smeltHistory.length > 0 || state.smelt.items.length > 0) ? '' : 'none';
+      }
+      const drawerUndo = document.getElementById('btn-smelt-drawer-undo');
+      if (drawerUndo) drawerUndo.disabled = smeltHistory.length === 0 || !canRemoveCrucibleMetal();
       renderCrucibleContentsList();
       updateSmeltTempUI(alloy, margin);
+    }
+
+    let smeltHistory = [];
+    function pushSmeltHistory() {
+      const snap = state.smelt.items.map((x) => ({ id: x.id, grams: x.grams }));
+      smeltHistory.push(snap);
+      if (smeltHistory.length > 30) smeltHistory.shift();
+    }
+
+    function undoSmeltChange() {
+      if (!smeltHistory.length) return;
+      if (!canRemoveCrucibleMetal()) {
+        toast('Cannot undo metal changes after heating has started.');
+        return;
+      }
+      const prev = smeltHistory.pop();
+      state.smelt.items = prev.map((x) => ({ id: x.id, grams: x.grams }));
+      AudioEngine.clink();
+      rebuildCrucibleNuggets();
+      updateSmeltSummary();
+      toast('Undid last metal change.');
     }
 
     function canRemoveCrucibleMetal() {
@@ -4304,6 +4468,7 @@
         toast('Cannot remove metal after heating has started.');
         return;
       }
+      pushSmeltHistory();
       const idx = id === null
         ? state.smelt.items.length - 1
         : state.smelt.items.findIndex((x) => x.id === id);
@@ -4357,6 +4522,7 @@
     function addMetalToCrucible(id, grams, originVec3 = null) {
       const mDef = getMetalById(id);
       if (!mDef) return;
+      pushSmeltHistory();
       const g = Math.max(0.5, Number(grams) || state.smelt.addGrams || 10);
       const existing = state.smelt.items.find((x) => x.id === id);
       if (existing) existing.grams = Number((existing.grams + g).toFixed(2));
@@ -4402,12 +4568,13 @@
         const cats = [
           { id: 'all', label: 'All' },
           { id: 'gold', label: 'Gold' },
+          { id: 'silver', label: 'Silver' },
           { id: 'precious', label: 'PGM' },
           { id: 'elements', label: 'Alloy' },
           { id: 'recipes', label: 'Recipes' },
         ];
         const catTabs = cats.map((c) =>
-          `<button data-scat="${c.id}" class="${cat === c.id ? 'btn-active' : 'btn-ghost'}" style="padding:4px 8px; min-height:32px; font-size:11px;">${c.label}</button>`
+          `<button data-scat="${c.id}" class="${cat === c.id ? 'btn-active' : 'btn-ghost'}" style="padding:4px 7px; min-height:30px; font-size:11px;">${c.label}</button>`
         ).join('');
         const gramChips = [1, 5, 10].map((g) =>
           `<button data-sgram="${g}" class="${addG === g ? 'btn-active' : 'btn-ghost'}" style="padding:4px 9px; min-height:30px; font-size:11px;">+${g}g</button>`
@@ -4425,7 +4592,7 @@
             const locked = !isUnlocked(m);
             return `<button class="swatch-btn" data-add-metal="${m.id}" ${locked ? 'disabled title="Unlock in Upgrades"' : `title="${m.name} · ${formatMoney(m.pricePerGram)}/g · Melt ${m.melt}°C"`}>
               <span class="swatch-dot" style="background:${m.color}"></span>
-              <span>${m.short}</span>
+              <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${m.short}</span>
             </button>`;
           }).join('');
         }
@@ -4435,7 +4602,10 @@
           ${cat !== 'recipes' ? `<div class="dock-row" style="gap:4px;"><span style="font-size:11px; color:var(--ink-muted);">Amount:</span>${gramChips}</div>` : '<span style="font-size:11px; color:var(--ink-muted);">Tap to load 20g bench blend</span>'}
           <div class="drawer-grid">${shelfHtml}</div>
           <div class="divider" style="margin:6px 0;"></div>
-          <div class="drawer-section-label">In Crucible</div>
+          <div class="dock-row between" style="gap:6px;">
+            <div class="drawer-section-label" style="margin:0;">In Crucible</div>
+            <button id="btn-smelt-drawer-undo" class="btn-ghost" style="min-height:26px; padding:2px 8px; font-size:11px;" ${smeltHistory.length && canRemoveCrucibleMetal() ? '' : 'disabled'}>Undo</button>
+          </div>
           <div id="smelt-crucible-list" style="display:flex; flex-direction:column; gap:4px;"></div>
           <div class="divider" style="margin:6px 0;"></div>
           <div class="dock-row between" style="gap:6px;">
@@ -4444,6 +4614,7 @@
           </div>
         `;
         renderCrucibleContentsList();
+        document.getElementById('btn-smelt-drawer-undo').onclick = undoSmeltChange;
         drawerPanel.querySelectorAll('[data-scat]').forEach((btn) => {
           btn.onclick = () => { state.smelt.cat = btn.dataset.scat; renderSmeltDock(); };
         });
@@ -4457,6 +4628,7 @@
           btn.onclick = () => {
             const rec = CONFIG.recipes.find((r) => r.id === btn.dataset.recipe);
             if (!rec) return;
+            pushSmeltHistory();
             state.smelt.items = rec.parts.map((p) => ({ id: p.id, grams: p.g }));
             state.smelt.wastedGrams = 0;
             AudioEngine.clink();
@@ -4475,6 +4647,7 @@
           }
         };
         document.getElementById('btn-smelt-clear').onclick = () => {
+          if (state.smelt.items.length && canRemoveCrucibleMetal()) pushSmeltHistory();
           state.smelt.items = [];
           state.smelt.temp = 25;
           state.smelt.heating = false;
@@ -4491,26 +4664,29 @@
         };
       }
 
-      // Slim minimal single-row bottom action strip
+      // Compact bottom action strip (wraps cleanly on narrow split-pane widths so no button clips)
       dockBody.innerHTML = `
-        <div class="dock-row" style="gap:10px; flex-wrap:nowrap;">
-          <div class="meta-line" style="white-space:nowrap;">
+        <div class="dock-row" style="gap:6px 9px; flex-wrap:wrap; justify-content:center;">
+          <div class="meta-line" style="flex-wrap:wrap; justify-content:center; gap:5px 7px;">
             <span class="swatch-dot" id="smelt-alloy-dot" style="background:${alloy.color}; display:inline-block;"></span>
             <strong id="smelt-alloy-name" style="font-size:13px;">${alloy.name}</strong>
             <span id="smelt-karat" style="font-size:11px; color:var(--accent-bright); border:1px solid var(--border-strong); padding:1px 5px; border-radius:4px;">${alloy.karatLabel}</span>
             <span class="num" id="smelt-grams">${alloy.netGrams.toFixed(1)}g</span>
             <span class="num" id="smelt-val">${formatMoney(meltVal)}</span>
-            <span class="num" id="smelt-melt" style="color:var(--ink-muted); font-size:12px;">Melt ${alloy.melt}°C</span>
-            <span id="smelt-loss" style="color:var(--danger); font-size:12px;">${state.smelt.wastedGrams > 0 ? `· -${state.smelt.wastedGrams.toFixed(1)}g` : ''}</span>
+            <span class="num" id="smelt-melt" style="color:var(--ink-muted); font-size:11px;">Melt ${alloy.melt}°C</span>
+            <span id="smelt-loss" style="color:var(--danger); font-size:11px;">${state.smelt.wastedGrams > 0 ? `· -${state.smelt.wastedGrams.toFixed(1)}g` : ''}</span>
           </div>
-          <span class="num" id="smelt-temp-txt" style="min-width:52px; font-weight:600; text-align:right;">${Math.round(state.smelt.temp)}°C</span>
-          <div class="gauge-track" style="height:10px; min-width:90px; max-width:160px;">
-            <div class="gauge-fill" id="smelt-temp-bar"></div>
-            <div class="gauge-mark" id="smelt-melt-mark" title="Melting Point: ${alloy.melt}°C"></div>
+          <div style="display:flex; align-items:center; gap:7px; flex-wrap:wrap; justify-content:center;">
+            <span class="num" id="smelt-temp-txt" style="min-width:48px; font-weight:600; text-align:right;">${Math.round(state.smelt.temp)}°C</span>
+            <div class="gauge-track" style="height:10px; width:96px; flex-shrink:0;">
+              <div class="gauge-fill" id="smelt-temp-bar"></div>
+              <div class="gauge-mark" id="smelt-melt-mark" title="Melting Point: ${alloy.melt}°C"></div>
+            </div>
+            <button id="btn-smelt-takeout" class="btn-ghost" style="min-height:36px; padding:6px 10px; ${state.smelt.items.length > 0 ? '' : 'display:none;'}" ${state.smelt.items.length > 0 && canRemoveCrucibleMetal() ? '' : 'disabled'} title="Remove last metal before heating">Take Out</button>
+            <button id="btn-smelt-undo" class="btn-ghost" style="min-height:36px; padding:6px 10px; ${(smeltHistory.length > 0 || state.smelt.items.length > 0) ? '' : 'display:none;'}" ${smeltHistory.length > 0 && canRemoveCrucibleMetal() ? '' : 'disabled'} title="Undo last metal change">Undo</button>
+            <button id="btn-smelt-heat" class="${state.smelt.heating ? 'btn-active' : ''}" style="min-width:106px; min-height:36px;">${state.smelt.heating ? 'Burner ON' : 'Ignite Burner'}</button>
+            <button id="btn-smelt-next" class="btn-primary" style="min-height:36px;" ${canPour ? '' : 'disabled'}>Next: Mold →</button>
           </div>
-          <button id="btn-smelt-takeout" class="btn-ghost" style="min-height:38px; ${state.smelt.items.length > 0 ? '' : 'display:none;'}" ${state.smelt.items.length > 0 && canRemoveCrucibleMetal() ? '' : 'disabled'} title="Remove last metal before heating">Take Out</button>
-          <button id="btn-smelt-heat" class="${state.smelt.heating ? 'btn-active' : ''}" style="min-width:112px; min-height:38px;">${state.smelt.heating ? 'Burner ON' : 'Ignite Burner'}</button>
-          <button id="btn-smelt-next" class="btn-primary" style="min-height:38px;" ${canPour ? '' : 'disabled'}>Next: Mold →</button>
         </div>
       `;
 
@@ -4520,6 +4696,8 @@
       if (takeOutBtn) {
         takeOutBtn.onclick = () => removeMetalFromCrucible(null, state.smelt.addGrams);
       }
+      const undoBtn = document.getElementById('btn-smelt-undo');
+      if (undoBtn) undoBtn.onclick = undoSmeltChange;
 
       const heatBtn = document.getElementById('btn-smelt-heat');
       heatBtn.onclick = () => {
@@ -4528,6 +4706,9 @@
           state.smelt.hasHeated = true;
           renderCrucibleContentsList();
           if (takeOutBtn) takeOutBtn.disabled = true;
+          if (undoBtn) undoBtn.disabled = true;
+          const dUndo = document.getElementById('btn-smelt-drawer-undo');
+          if (dUndo) dUndo.disabled = true;
         }
         heatBtn.classList.toggle('btn-active', state.smelt.heating);
         heatBtn.textContent = state.smelt.heating ? 'Burner ON' : 'Ignite Burner';
@@ -5699,6 +5880,7 @@
 
       // Reset crafting session state cleanly (always start with a blank sandboard!)
       state.smelt = { items: [], temp: 25, heating: false, hasHeated: false, fluxAdded: false, wastedGrams: 0, overheatTicks: 0, cat: 'all', addGrams: 10 };
+      smeltHistory = [];
       state.mold.closed = false;
       state.mold.closeAnim = 0;
       state.mold.slots = [];
@@ -5820,6 +6002,14 @@
       // Top bar & dock toggle
       document.getElementById('btn-home').onclick = returnToMenu;
       document.getElementById('btn-settings').onclick = () => document.getElementById('screen-settings').classList.remove('hidden');
+      document.getElementById('btn-quit').onclick = () => {
+        showConfirm(
+          'Quit to Main Menu?',
+          'Return to the main menu? Any un-saved progress on this piece will be lost.',
+          () => returnToMenu(),
+          'Quit'
+        );
+      };
       document.getElementById('btn-order-peek').onclick = () => { if (state.activeLevel) openOrderCard(state.activeLevel, true); };
       document.querySelectorAll('.step-btn').forEach((b) => {
         b.onclick = () => setStep(Number(b.dataset.step));
@@ -5897,6 +6087,23 @@
       const syncSoundLabel = () => { soundBtn.textContent = `Sound: ${saveData.soundOn ? 'On' : 'Off'}`; };
       syncSoundLabel();
       soundBtn.onclick = () => { saveData.soundOn = !saveData.soundOn; if (!saveData.soundOn) AudioEngine.silenceAll(); persistSave(); syncSoundLabel(); };
+      const musicBtn = document.getElementById('btn-toggle-music');
+      const syncMusicLabel = () => { musicBtn.textContent = `Music: ${saveData.musicOn ? 'On' : 'Off'}`; };
+      syncMusicLabel();
+      musicBtn.onclick = () => {
+        saveData.musicOn = !saveData.musicOn;
+        persistSave();
+        syncMusicLabel();
+        AudioEngine.syncMusic();
+      };
+      // Start light ambient music on the very first user gesture
+      const firstAudioGesture = () => {
+        if (saveData.musicOn) AudioEngine.startMusic();
+        window.removeEventListener('pointerdown', firstAudioGesture);
+        window.removeEventListener('keydown', firstAudioGesture);
+      };
+      window.addEventListener('pointerdown', firstAudioGesture, { passive: true });
+      window.addEventListener('keydown', firstAudioGesture, { passive: true });
       const qSel = document.getElementById('select-quality'); qSel.value = saveData.quality;
       qSel.onchange = () => { saveData.quality = qSel.value; persistSave(); applyGraphicsQuality(); };
       const scSel = document.getElementById('select-settings-currency'); scSel.value = saveData.currency;
